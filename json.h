@@ -36,15 +36,15 @@ bool json_strcmp(const struct json *json, const char *string);
 #include <limits.h>
 #include <string.h>
 
-static bool is_number_part(char c) {
+static bool json_is_number_part(char c) {
     return ('0' <= c && c <= '9') || c == 'e' || c == 'E' || c == '.' || c == '-' || c == '+';
 }
 
-static bool is_delimiter(char c) {
+static bool json_is_delimiter(char c) {
     return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ':' || c == ',';
 }
 
-static size_t error(struct json *json, size_t length, const char *source) {
+static size_t json_error(struct json *json, size_t length, const char *source) {
     if (length != 0)
         *json = (struct json){JSON_ERROR, 0, source};
 
@@ -59,7 +59,7 @@ size_t json_parse(struct json *json, size_t length, const char *source) {
         source += 3;
 
     for (;;) {
-        while (is_delimiter(*source))
+        while (json_is_delimiter(*source))
             source++;
 
         if (*source == '\0')
@@ -75,7 +75,7 @@ size_t json_parse(struct json *json, size_t length, const char *source) {
             result.source = source++;
         } else if (*source == '}' || *source == ']') {
             if (depth == 0)
-                return error(json, length, source);
+                return json_error(json, length, source);
 
             depth--;
 
@@ -88,7 +88,7 @@ size_t json_parse(struct json *json, size_t length, const char *source) {
 
             while (*source != '"') {
                 if (*source == '\0')
-                    return error(json, length, source);
+                    return json_error(json, length, source);
 
                 if (*source == '\\')
                     source++;
@@ -103,7 +103,7 @@ size_t json_parse(struct json *json, size_t length, const char *source) {
             result.source = source;
 
             do source++;
-            while (is_number_part(*source));
+            while (json_is_number_part(*source));
 
             result.length = source - result.source;
         } else {
@@ -119,14 +119,14 @@ size_t json_parse(struct json *json, size_t length, const char *source) {
                 result.type = JSON_FALSE;
                 result.length = 5;
             } else {
-                return error(json, length, source);
+                return json_error(json, length, source);
             }
 
             source += result.length;
         }
 
         if ((size_t)(source - result.source) > UINT_MAX)
-            return error(json, length, source);
+            return json_error(json, length, source);
 
         if (write_ptr < length)
             json[write_ptr] = result;
@@ -135,7 +135,7 @@ size_t json_parse(struct json *json, size_t length, const char *source) {
     }
 
     if (depth != 0 || write_ptr == 0)
-        return error(json, length, source);
+        return json_error(json, length, source);
 
     return write_ptr;
 }
@@ -158,7 +158,7 @@ bool json_iterate_object(const struct json **json, const struct json **key, cons
     return json_iterate_array(json, key) && json_iterate_array(json, value);
 }
 
-static const struct json *reach_end(const struct json *json) {
+static const struct json *json_reach_end(const struct json *json) {
     size_t depth = 1;
     for (;;) {
         if (json->type == JSON_OBJECT || json->type == JSON_ARRAY)
@@ -180,7 +180,7 @@ bool json_iterate_array(const struct json **json, const struct json **element) {
 
         case JSON_OBJECT:
         case JSON_ARRAY:
-            *json = reach_end(*json + 1);
+            *json = json_reach_end(*json + 1);
             // fall through
 
         default:
@@ -189,7 +189,7 @@ bool json_iterate_array(const struct json **json, const struct json **element) {
     }
 }
 
-static unsigned long parse_utf16(const struct json *json, size_t *read_ptr) {
+static unsigned long json_parse_utf16(const struct json *json, size_t *read_ptr) {
     unsigned long codepoint = 0;
 
     for (int i = 0; i < 4; i++) {
@@ -212,15 +212,15 @@ static unsigned long parse_utf16(const struct json *json, size_t *read_ptr) {
     return codepoint;
 }
 
-static unsigned long parse_utf32(const struct json *json, size_t *read_ptr) {
-    unsigned long codepoint = parse_utf16(json, read_ptr);
+static unsigned long json_parse_utf32(const struct json *json, size_t *read_ptr) {
+    unsigned long codepoint = json_parse_utf16(json, read_ptr);
 
     if ((codepoint & 0xF800) != 0xD800)
         return codepoint;
 
     if ((codepoint & 0xFC00) == 0xD800 && strncmp(json->source + *read_ptr, "\\u", 2) == 0) {
         size_t next_ptr = *read_ptr + 2;
-        unsigned long low = parse_utf16(json, &next_ptr);
+        unsigned long low = json_parse_utf16(json, &next_ptr);
         if ((low & 0xFC00) == 0xDC00) {
             *read_ptr = next_ptr;
             return 0x10000 + ((codepoint & 0x3FF) << 10) + (low & 0x3FF);
@@ -251,7 +251,7 @@ size_t json_unescape(const struct json *json, char *buffer, size_t length) {
                 case 't': utf8_bytes[0] = '\t'; break;
 
                 case 'u': {
-                    unsigned long codepoint = parse_utf32(json, &read_ptr);
+                    unsigned long codepoint = json_parse_utf32(json, &read_ptr);
                     if (codepoint <= 0x7F) {
                         utf8_bytes[0] = codepoint;
                         // utf8_length = 1;
