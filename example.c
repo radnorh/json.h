@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define JSON_IMPLEMENTATION
 #include "json.h"
@@ -28,61 +29,41 @@ static const char example_json[] =
 "\n"
 "        \"title\": \"\\u041f\\u0440\\u0438\\u0432\\u0435\\u0442, \\ud83c\\udf0d!\"\n"
 "    },\n"
-"\n"
-"    \"savepath\": [\n"
-"        \".config/project.json\",\n"
-"        \".config/project/config.json\"\n"
-"    ]\n"
 "}";
 
-static void parse_savepath(const struct json *array) {
-    if (array->type != JSON_ARRAY)
-        return;
-
-    const struct json *iter = array + 1, *element;
-    for (size_t index = 1; json_iterate_array(&iter, &element); index++)
-        if (element->type == JSON_STRING)
-            printf(
-                "Savepath #%zu: \"%.*s\"\n",
-                index,
-                (int)element->length,
-                element->source
-            );
+static bool json_strcmp(const struct json *json, const char *string) {
+    return strlen(string) == json->length && memcmp(string, json->source, json->length) == 0;
 }
 
 static void parse_keybindings(const struct json *array, const struct json *action) {
-    if (array->type != JSON_ARRAY)
-        return;
-
     printf("Keybindings for action \"%.*s\": ", (int)action->length, action->source);
 
     const struct json *iter = array + 1, *element;
     for (bool comma = false; json_iterate_array(&iter, &element); comma = true) {
-        if (comma)
-            printf(", ");
+        if (element->type == JSON_STRING) {
+            if (comma)
+                printf(", ");
 
-        if (element->type == JSON_STRING) 
             printf("\"%.*s\"", (int)element->length, element->source);
+        }
     }
 
     printf("\n");
 }
 
 static void parse_input(const struct json *object) {
-    if (object->type != JSON_OBJECT)
-        return;
-
     const struct json *iter = object + 1, *key, *value;
-    while (json_iterate_object(&iter, &key, &value))
+    while (json_iterate_object(&iter, &key, &value)) {
+        if (value->type != JSON_ARRAY)
+            continue;
+
         if (json_strcmp(key, "up") || json_strcmp(key, "down") ||
             json_strcmp(key, "left") || json_strcmp(key, "right"))
             parse_keybindings(value, key);
+    }
 }
 
 static void parse_window_position(const struct json *object) {
-    if (object->type != JSON_OBJECT)
-        return;
-
     const struct json *iter = object + 1, *key, *value;
     while (json_iterate_object(&iter, &key, &value)) {
         if (json_strcmp(key, "x") && value->type == JSON_NUMBER)
@@ -94,9 +75,6 @@ static void parse_window_position(const struct json *object) {
 }
 
 static void parse_window_size(const struct json *object) {
-    if (object->type != JSON_OBJECT)
-        return;
-
     const struct json *iter = object + 1, *key, *value;
     while (json_iterate_object(&iter, &key, &value)) {
         if (json_strcmp(key, "width") && value->type == JSON_NUMBER)
@@ -108,45 +86,33 @@ static void parse_window_size(const struct json *object) {
 }
 
 static void parse_window(const struct json *object) {
-    if (object->type != JSON_OBJECT)
-        return;
-
     const struct json *iter = object + 1, *key, *value;
     while (json_iterate_object(&iter, &key, &value)) {
-        if (json_strcmp(key, "position"))
+        if (json_strcmp(key, "position") && value->type == JSON_OBJECT)
             parse_window_position(value);
 
-        if (json_strcmp(key, "size"))
+        if (json_strcmp(key, "size") && value->type == JSON_OBJECT)
             parse_window_size(value);
 
         if (json_strcmp(key, "title") && value->type == JSON_STRING) {
             char unescaped[64];
             size_t length = json_unescape(value, unescaped, sizeof(unescaped));
-
-            if (length > sizeof(unescaped)) {
-                printf("Window title is too long!\n");
-                continue;
-            }
+            if (length > sizeof(unescaped))
+                fprintf(stderr, "W: Window title is too long and will be truncated\n");
 
             printf("Window title: \"%.*s\"\n", (int)length, unescaped);
         }
     }
 }
 
-static void parse_settings(const struct json *object) {
-    if (object->type != JSON_OBJECT)
-        return;
-
+static void parse_root(const struct json *object) {
     const struct json *iter = object + 1, *key, *value;
     while (json_iterate_object(&iter, &key, &value)) {
-        if (json_strcmp(key, "input"))
+        if (json_strcmp(key, "input") && value->type == JSON_OBJECT)
             parse_input(value);
 
-        if (json_strcmp(key, "window"))
+        if (json_strcmp(key, "window") && value->type == JSON_OBJECT)
             parse_window(value);
-
-        if (json_strcmp(key, "savepath"))
-            parse_savepath(value);
     }
 }
 
@@ -179,5 +145,6 @@ int main(void) {
 
     printf("Used %zu tokens\n", count);
 
-    parse_settings(root);
+    if (root->type == JSON_OBJECT)
+        parse_root(root);
 }

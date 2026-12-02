@@ -27,7 +27,6 @@ void json_location(const struct json *json, const char *source, size_t *line, si
 bool json_iterate_object(const struct json **json, const struct json **key, const struct json **value);
 bool json_iterate_array(const struct json **json, const struct json **element);
 size_t json_unescape(const struct json *json, char *buffer, size_t length);
-bool json_strcmp(const struct json *json, const char *string);
 
 #endif
 
@@ -286,11 +285,6 @@ size_t json_unescape(const struct json *json, char *buffer, size_t length) {
     }
 
     return write_ptr;
-}
-
-bool json_strcmp(const struct json *json, const char *string) {
-    size_t length = strlen(string);
-    return json->length == length && memcmp(json->source, string, length) == 0;
 }
 
 #endif
